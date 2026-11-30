@@ -106,7 +106,7 @@ test("view: open work first, closed work newest first", () => {
     row({ status: "in_progress", priority: "low" }),
     row({ status: "in_progress", priority: "urgent" }),
   ];
-  const groups = groupRows(rows, DEFAULT_FILTERS);
+  const groups = groupRows(rows, { ...DEFAULT_FILTERS, showOldClosed: true });
   assert.deepEqual(
     groups.in_progress.map((item) => item.priority),
     ["urgent", "low"],
@@ -175,4 +175,54 @@ test("view: one status order for list and board, backlog first", () => {
     "done",
     "canceled",
   ]);
+});
+
+const NOW = Date.parse("2026-11-30T00:00:00.000Z");
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+
+test("view: done and canceled tasks older than 7 days are hidden by default", () => {
+  const fresh = row({ status: "done", updatedAt: ago(6) });
+  const oldDone = row({ status: "done", updatedAt: ago(8) });
+  const oldCanceled = row({ status: "canceled", updatedAt: ago(30) });
+  const oldOpen = row({ status: "todo", updatedAt: ago(90) });
+  const groups = groupRows([fresh, oldDone, oldCanceled, oldOpen], DEFAULT_FILTERS, undefined, undefined, NOW);
+  assert.deepEqual(groups.done, [fresh]);
+  assert.deepEqual(groups.canceled, []);
+  assert.deepEqual(groups.todo, [oldOpen], "open work is never hidden by age");
+});
+
+test("view: the toggle shows old closed tasks, the age is configurable", () => {
+  const oldDone = row({ status: "done", updatedAt: ago(8) });
+  const shown = groupRows([oldDone], { ...DEFAULT_FILTERS, showOldClosed: true }, undefined, undefined, NOW);
+  assert.deepEqual(shown.done, [oldDone]);
+  const wider = groupRows([oldDone], { ...DEFAULT_FILTERS, closedMaxAgeDays: 14 }, undefined, undefined, NOW);
+  assert.deepEqual(wider.done, [oldDone]);
+  const narrower = groupRows([oldDone], { ...DEFAULT_FILTERS, closedMaxAgeDays: 5 }, undefined, undefined, NOW);
+  assert.deepEqual(narrower.done, []);
+});
+
+test("view: search by key or title still finds old closed tasks", () => {
+  const oldDone = row({ status: "done", title: "Ancient work", updatedAt: ago(400) });
+  const byKey = groupRows([oldDone], { ...DEFAULT_FILTERS, search: oldDone.key }, undefined, undefined, NOW);
+  assert.deepEqual(byKey.done, [oldDone]);
+  const byTitle = groupRows([oldDone], { ...DEFAULT_FILTERS, search: "ancient" }, undefined, undefined, NOW);
+  assert.deepEqual(byTitle.done, [oldDone]);
+  const byHit = groupRows([oldDone], { ...DEFAULT_FILTERS, search: "zzz" }, new Set([oldDone.id]), undefined, NOW);
+  assert.deepEqual(byHit.done, [oldDone]);
+});
+
+test("view: choosing Done or Cancelled in the status filter shows every one", () => {
+  const oldDone = row({ status: "done", updatedAt: ago(400) });
+  const groups = groupRows([oldDone], { ...DEFAULT_FILTERS, statuses: ["done"] }, undefined, undefined, NOW);
+  assert.deepEqual(groups.done, [oldDone]);
+});
+
+test("view: parseFilters keeps and validates the old-closed settings", () => {
+  assert.equal(parseFilters({}).showOldClosed, false);
+  assert.equal(parseFilters({}).closedMaxAgeDays, 7);
+  assert.equal(parseFilters({ showOldClosed: true, closedMaxAgeDays: 30 }).showOldClosed, true);
+  assert.equal(parseFilters({ closedMaxAgeDays: 30 }).closedMaxAgeDays, 30);
+  assert.equal(parseFilters({ closedMaxAgeDays: -1 }).closedMaxAgeDays, 7);
+  assert.equal(parseFilters({ closedMaxAgeDays: "x" }).closedMaxAgeDays, 7);
 });

@@ -165,17 +165,20 @@ function BoardPage({ subPath }: PluginNavPanelProps) {
     filters.search !== "" ||
     filters.projectIds.length + filters.priorities.length + filters.labelIds.length + filters.laneIds.length > 0 || filters.noLane ||
     filters.liveOnly;
+  // Server counts include old closed tasks the board hides, so they only stand in
+  // for the closed groups while those are not hidden by age.
+  const countsFromServer = !filtered && filters.showOldClosed;
 
   const columnCounts = useMemo(() => {
     const counts = {} as Record<Status, number>;
     for (const status of STATUSES) {
       counts[status] =
-        closedLoading && CLOSED_STATUSES.includes(status) && !filtered
+        closedLoading && CLOSED_STATUSES.includes(status) && countsFromServer
           ? allCounts[status]
           : groups[status].length;
     }
     return counts;
-  }, [groups, allCounts, closedLoading, filtered]);
+  }, [groups, allCounts, closedLoading, countsFromServer]);
 
   const loadingStatuses = useMemo(
     () => new Set<Status>(closedLoading ? CLOSED_STATUSES : []),
@@ -184,7 +187,7 @@ function BoardPage({ subPath }: PluginNavPanelProps) {
 
   const items = useMemo(() => {
     const flat = flattenGroups(groups, statuses, listCollapsed);
-    if (closedLoading && !filtered) {
+    if (closedLoading && countsFromServer) {
       // Show the closed groups (collapsed, counted) before their rows arrive.
       for (const status of CLOSED_STATUSES) {
         if (statuses.includes(status) && groups[status].length === 0 && allCounts[status] > 0) {
@@ -193,7 +196,7 @@ function BoardPage({ subPath }: PluginNavPanelProps) {
       }
     }
     return flat;
-  }, [groups, statuses, listCollapsed, closedLoading, filtered, allCounts]);
+  }, [groups, statuses, listCollapsed, closedLoading, countsFromServer, allCounts]);
 
   const rowIndex = useMemo(() => {
     const index = new Map<string, number>();

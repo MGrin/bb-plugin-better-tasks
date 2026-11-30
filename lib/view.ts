@@ -1,6 +1,7 @@
 // Filtering, sorting and grouping. Pure functions over rows, so the page can
 // recompute a 5,000-row view in a few milliseconds and tests can pin it.
 import {
+  isOpen,
   PRIORITIES,
   STATUSES,
   type Priority,
@@ -20,9 +21,16 @@ export interface Filters {
   priorities: Priority[];
   labelIds: string[];
   liveOnly: boolean;
+  /** Show done and canceled tasks older than `closedMaxAgeDays` too. */
+  showOldClosed: boolean;
+  /** Done and canceled tasks not updated for this many days are hidden. */
+  closedMaxAgeDays: number;
   search: string;
   sort: SortKey;
 }
+
+export const DEFAULT_CLOSED_MAX_AGE_DAYS = 7;
+const DAY_MS = 86_400_000;
 
 export const DEFAULT_FILTERS: Filters = {
   projectIds: [],
@@ -32,6 +40,8 @@ export const DEFAULT_FILTERS: Filters = {
   priorities: [],
   labelIds: [],
   liveOnly: false,
+  showOldClosed: false,
+  closedMaxAgeDays: DEFAULT_CLOSED_MAX_AGE_DAYS,
   search: "",
   sort: "priority",
 };
@@ -69,7 +79,19 @@ export function matches(
   terms: readonly string[],
   extraMatches?: ReadonlySet<string>,
   memberships?: ReadonlyMap<string, LaneMembership>,
+  now: number = Date.now(),
 ): boolean {
+  // Old closed work is hidden, never deleted. A search, or a status filter
+  // that names a closed status, is a direct lookup and sees all of it.
+  if (
+    !filters.showOldClosed &&
+    terms.length === 0 &&
+    !isOpen(row.status) &&
+    !filters.statuses.includes(row.status) &&
+    Date.parse(row.updatedAt) < now - filters.closedMaxAgeDays * DAY_MS
+  ) {
+    return false;
+  }
   if (filters.laneIds.length > 0 || filters.noLane) {
     const laneId = memberships?.get(row.id)?.laneId ?? null;
     if (laneId === null ? !filters.noLane : !filters.laneIds.includes(laneId)) return false;
@@ -136,11 +158,12 @@ export function groupRows(
   filters: Filters,
   extraMatches?: ReadonlySet<string>,
   memberships?: ReadonlyMap<string, LaneMembership>,
+  now: number = Date.now(),
 ): Groups {
   const terms = searchTerms(filters.search);
   const groups = emptyGroups();
   for (const row of rows) {
-    if (matches(row, filters, terms, extraMatches, memberships)) groups[row.status].push(row);
+    if (matches(row, filters, terms, extraMatches, memberships, now)) groups[row.status].push(row);
   }
   for (const status of STATUSES) {
     groups[status].sort(comparator(filters.sort, status === "done" || status === "canceled"));
@@ -205,6 +228,13 @@ export function parseFilters(raw: unknown): Filters {
     priorities: strings(value.priorities).filter(isPriority),
     labelIds: strings(value.labelIds),
     liveOnly: value.liveOnly === true,
+    showOldClosed: value.showOldClosed === true,
+    closedMaxAgeDays:
+      typeof value.closedMaxAgeDays === "number" &&
+      Number.isFinite(value.closedMaxAgeDays) &&
+      value.closedMaxAgeDays >= 0
+        ? value.closedMaxAgeDays
+        : DEFAULT_CLOSED_MAX_AGE_DAYS,
     search: typeof value.search === "string" ? value.search.slice(0, 200) : "",
     sort:
       sort === "priority" || sort === "updated" || sort === "created" || sort === "manual"

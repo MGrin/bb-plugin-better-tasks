@@ -83,7 +83,8 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>(function Toolb
     filters.statuses.length +
     filters.priorities.length +
     filters.labelIds.length + filters.laneIds.length + (filters.noLane ? 1 : 0) +
-    (filters.liveOnly ? 1 : 0);
+    (filters.liveOnly ? 1 : 0) +
+    (filters.showOldClosed ? 1 : 0);
   const projectById = new Map(projects.map((project) => [project.id, project]));
 
   return (
@@ -199,6 +200,14 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>(function Toolb
           <LiveDot />
           Agent working now
         </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={filters.showOldClosed}
+          onCheckedChange={() => set({ showOldClosed: !filters.showOldClosed })}
+          onSelect={(event) => event.preventDefault()}
+        >
+          <Icon name="Archive" className="size-3.5" />
+          Show done older than {filters.closedMaxAgeDays} days
+        </DropdownMenuCheckboxItem>
         {labelChoices.length > 0 ? (
           <>
             <DropdownMenuSeparator />
@@ -226,7 +235,7 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>(function Toolb
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
               checked={false}
-              onCheckedChange={() => set({ statuses: [], priorities: [], labelIds: [], liveOnly: false, laneIds: [], noLane: false })}
+              onCheckedChange={() => set({ statuses: [], priorities: [], labelIds: [], liveOnly: false, showOldClosed: false, laneIds: [], noLane: false })}
             >
               <Icon name="X" className="size-3.5" />
               Clear filters
